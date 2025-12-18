@@ -1,0 +1,614 @@
+# ============================================================================
+# LEXUS BACKSTAGE CATALOG - SAMPLE FILE
+# ============================================================================
+# This file demonstrates how to define various entity types in Backstage.
+# In practice, you'd typically have one catalog-info.yaml per repo,
+# but this combined file is useful for learning/experimentation.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# DOMAIN - High-level business area
+# ----------------------------------------------------------------------------
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: dealer-operations
+  description: Everything related to dealership operations and management
+spec:
+  owner: group:platform-team
+
+---
+# ----------------------------------------------------------------------------
+# SYSTEM - A collection of components that work together
+# ----------------------------------------------------------------------------
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: vehicle-inventory-system
+  description: Manages vehicle inventory across all Lexus dealerships
+  tags:
+    - core-system
+    - gcp
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+  links:
+    - url: https://confluence.lexus.com/display/VIS
+      title: Confluence Space
+    - url: https://lexus.slack.com/channels/vehicle-inventory
+      title: Slack Channel
+spec:
+  owner: group:inventory-team
+  domain: dealer-operations
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: customer-experience-system
+  description: Customer-facing services for appointments, service history, and communications
+  tags:
+    - customer-facing
+    - gcp
+spec:
+  owner: group:cx-team
+  domain: dealer-operations
+
+---
+# ----------------------------------------------------------------------------
+# COMPONENTS - The actual services, scripts, and tools
+# ----------------------------------------------------------------------------
+
+# A Cloud Run microservice
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: inventory-sync-service
+  description: |
+    Syncs vehicle inventory data from DMS (Dealer Management System) to our 
+    central Cloud SQL database. Runs on Cloud Run and processes batch updates 
+    every 15 minutes.
+  tags:
+    - python
+    - cloud-run
+    - batch-processing
+  annotations:
+    backstage.io/techdocs-ref: dir:./docs
+    github.com/project-slug: lexus/inventory-sync-service
+    pagerduty.com/service-id: P1234567
+    cloud.google.com/project: lexus-inventory-prod
+  links:
+    - url: https://console.cloud.google.com/run/detail/us-central1/inventory-sync-service
+      title: Cloud Run Console
+    - url: https://grafana.lexus.com/d/inventory-sync
+      title: Grafana Dashboard
+    - url: https://runbooks.lexus.com/inventory-sync
+      title: Runbook
+spec:
+  type: service
+  lifecycle: production
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+  dependsOn:
+    - resource:inventory-cloud-sql
+    - resource:dms-pubsub-topic
+  providesApis:
+    - inventory-internal-api
+
+---
+# Another Cloud Run service
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: vehicle-search-api
+  description: |
+    Public-facing API for searching vehicle inventory. Powers the dealer 
+    website and mobile app. High-traffic service with strict latency SLOs.
+  tags:
+    - go
+    - cloud-run
+    - public-api
+    - high-traffic
+  annotations:
+    backstage.io/techdocs-ref: dir:./docs
+    gitlab.com/project-slug: lexus/vehicle-search-api
+    pagerduty.com/service-id: P7654321
+    cloud.google.com/project: lexus-inventory-prod
+  links:
+    - url: https://console.cloud.google.com/run/detail/us-central1/vehicle-search-api
+      title: Cloud Run Console
+    - url: https://grafana.lexus.com/d/vehicle-search
+      title: Grafana Dashboard
+spec:
+  type: service
+  lifecycle: production
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+  dependsOn:
+    - resource:inventory-cloud-sql
+    - resource:search-redis-cache
+  providesApis:
+    - vehicle-search-api
+  consumesApis:
+    - inventory-internal-api
+
+---
+# An internal tool / script
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: inventory-data-cleanup
+  description: |
+    Weekly batch job that cleans up stale inventory records, archives sold 
+    vehicles, and generates inventory health reports. Runs as a Cloud Run Job.
+  tags:
+    - python
+    - cloud-run-job
+    - batch
+    - internal-tool
+  annotations:
+    bitbucket.org/project-slug: lexus/inventory-data-cleanup
+    cloud.google.com/project: lexus-inventory-prod
+spec:
+  type: job
+  lifecycle: production
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+  dependsOn:
+    - resource:inventory-cloud-sql
+
+---
+# A library / shared code
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: lexus-common-py
+  description: |
+    Shared Python library with common utilities: logging setup, GCP 
+    authentication helpers, standard error handling, and data validation.
+  tags:
+    - python
+    - library
+    - shared
+  annotations:
+    gitlab.com/project-slug: lexus/lexus-common-py
+spec:
+  type: library
+  lifecycle: production
+  owner: group:platform-team
+
+---
+# Customer-facing service
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: appointment-scheduler
+  description: |
+    Service appointment scheduling for customers. Integrates with dealer 
+    calendars and sends confirmation emails/SMS.
+  tags:
+    - nodejs
+    - cloud-run
+    - customer-facing
+  annotations:
+    gitlab.com/project-slug: lexus/appointment-scheduler
+    pagerduty.com/service-id: P9999999
+spec:
+  type: service
+  lifecycle: production
+  owner: group:cx-team
+  system: customer-experience-system
+  dependsOn:
+    - resource:appointments-cloud-sql
+    - resource:sendgrid-integration
+  providesApis:
+    - appointment-api
+
+---
+# A service still in development
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: predictive-maintenance-service
+  description: |
+    ML-powered service that predicts when vehicles will need maintenance 
+    based on historical service data and vehicle telemetry. Currently in beta.
+  tags:
+    - python
+    - ml
+    - cloud-run
+    - vertex-ai
+  annotations:
+    gitlab.com/project-slug: lexus/predictive-maintenance
+spec:
+  type: service
+  lifecycle: experimental
+  owner: group:data-science-team
+  system: customer-experience-system
+  dependsOn:
+    - resource:ml-feature-store
+    - resource:service-history-bigquery
+
+---
+# ----------------------------------------------------------------------------
+# RESOURCES - Databases, caches, queues, etc.
+# ----------------------------------------------------------------------------
+
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: inventory-cloud-sql
+  description: |
+    Primary Cloud SQL (PostgreSQL) instance for vehicle inventory data.
+    Contains tables for vehicles, pricing, dealership allocations, and audit logs.
+  tags:
+    - cloud-sql
+    - postgresql
+    - production
+  annotations:
+    cloud.google.com/project: lexus-inventory-prod
+  links:
+    - url: https://console.cloud.google.com/sql/instances/inventory-prod
+      title: Cloud SQL Console
+    - url: https://gitlab.lexus.com/lexus/inventory-db-migrations
+      title: Schema Migrations Repo
+spec:
+  type: database
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: appointments-cloud-sql
+  description: Cloud SQL (PostgreSQL) for appointment and scheduling data
+  tags:
+    - cloud-sql
+    - postgresql
+    - production
+spec:
+  type: database
+  owner: group:cx-team
+  system: customer-experience-system
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: search-redis-cache
+  description: Memorystore Redis instance for caching vehicle search results
+  tags:
+    - redis
+    - memorystore
+    - cache
+spec:
+  type: cache
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: dms-pubsub-topic
+  description: Pub/Sub topic receiving inventory updates from dealer management systems
+  tags:
+    - pubsub
+    - integration
+spec:
+  type: queue
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: service-history-bigquery
+  description: BigQuery dataset with historical service records for analytics and ML
+  tags:
+    - bigquery
+    - analytics
+    - ml-data
+spec:
+  type: database
+  owner: group:data-science-team
+  system: customer-experience-system
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: ml-feature-store
+  description: Vertex AI Feature Store for predictive maintenance model
+  tags:
+    - vertex-ai
+    - ml
+spec:
+  type: feature-store
+  owner: group:data-science-team
+  system: customer-experience-system
+
+---
+# ----------------------------------------------------------------------------
+# APIs - Service interfaces
+# ----------------------------------------------------------------------------
+
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: vehicle-search-api
+  description: Public REST API for searching and retrieving vehicle inventory
+  tags:
+    - rest
+    - public
+  links:
+    - url: https://api.lexus.com/docs/vehicle-search
+      title: API Documentation
+spec:
+  type: openapi
+  lifecycle: production
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+  definition: |
+    openapi: 3.0.0
+    info:
+      title: Vehicle Search API
+      version: 1.0.0
+    paths:
+      /vehicles:
+        get:
+          summary: Search vehicles
+          parameters:
+            - name: make
+              in: query
+              schema:
+                type: string
+            - name: model
+              in: query
+              schema:
+                type: string
+            - name: year
+              in: query
+              schema:
+                type: integer
+            - name: dealer_id
+              in: query
+              schema:
+                type: string
+          responses:
+            '200':
+              description: List of matching vehicles
+      /vehicles/{vin}:
+        get:
+          summary: Get vehicle by VIN
+          parameters:
+            - name: vin
+              in: path
+              required: true
+              schema:
+                type: string
+          responses:
+            '200':
+              description: Vehicle details
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: inventory-internal-api
+  description: Internal gRPC API for inventory data access (not public-facing)
+  tags:
+    - grpc
+    - internal
+spec:
+  type: grpc
+  lifecycle: production
+  owner: group:inventory-team
+  system: vehicle-inventory-system
+  definition: |
+    syntax = "proto3";
+    package inventory.v1;
+    
+    service InventoryService {
+      rpc GetVehicle(GetVehicleRequest) returns (Vehicle);
+      rpc ListVehicles(ListVehiclesRequest) returns (ListVehiclesResponse);
+      rpc UpdateVehicle(UpdateVehicleRequest) returns (Vehicle);
+    }
+    
+    message Vehicle {
+      string vin = 1;
+      string make = 2;
+      string model = 3;
+      int32 year = 4;
+      string status = 5;
+      string dealer_id = 6;
+    }
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: appointment-api
+  description: REST API for scheduling and managing service appointments
+  tags:
+    - rest
+    - customer-facing
+spec:
+  type: openapi
+  lifecycle: production
+  owner: group:cx-team
+  system: customer-experience-system
+  definition: |
+    openapi: 3.0.0
+    info:
+      title: Appointment API
+      version: 1.0.0
+    paths:
+      /appointments:
+        post:
+          summary: Create appointment
+        get:
+          summary: List appointments
+      /appointments/{id}:
+        get:
+          summary: Get appointment
+        put:
+          summary: Update appointment
+        delete:
+          summary: Cancel appointment
+
+---
+# ----------------------------------------------------------------------------
+# GROUPS - Teams that own things
+# ----------------------------------------------------------------------------
+
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: inventory-team
+  description: Team responsible for vehicle inventory systems
+spec:
+  type: team
+  profile:
+    displayName: Inventory Team
+    email: inventory-team@lexus.com
+  children: []
+  members:
+    - user:jsmith
+    - user:mjohnson
+    - user:akumar
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: cx-team
+  description: Customer Experience team
+spec:
+  type: team
+  profile:
+    displayName: Customer Experience Team
+    email: cx-team@lexus.com
+  children: []
+  members:
+    - user:slee
+    - user:rwilliams
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: platform-team
+  description: Platform and infrastructure team
+spec:
+  type: team
+  profile:
+    displayName: Platform Team
+    email: platform@lexus.com
+  children: []
+  members:
+    - user:dchen
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: data-science-team
+  description: Data science and ML team
+spec:
+  type: team
+  profile:
+    displayName: Data Science Team
+    email: data-science@lexus.com
+  children: []
+  members:
+    - user:lgarcia
+
+---
+# ----------------------------------------------------------------------------
+# USERS - Individual team members
+# ----------------------------------------------------------------------------
+
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: jsmith
+spec:
+  profile:
+    displayName: Jane Smith
+    email: jsmith@lexus.com
+  memberOf:
+    - inventory-team
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: mjohnson
+spec:
+  profile:
+    displayName: Mike Johnson
+    email: mjohnson@lexus.com
+  memberOf:
+    - inventory-team
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: akumar
+spec:
+  profile:
+    displayName: Aisha Kumar
+    email: akumar@lexus.com
+  memberOf:
+    - inventory-team
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: slee
+spec:
+  profile:
+    displayName: Sarah Lee
+    email: slee@lexus.com
+  memberOf:
+    - cx-team
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: rwilliams
+spec:
+  profile:
+    displayName: Robert Williams
+    email: rwilliams@lexus.com
+  memberOf:
+    - cx-team
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: dchen
+spec:
+  profile:
+    displayName: David Chen
+    email: dchen@lexus.com
+  memberOf:
+    - platform-team
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: lgarcia
+spec:
+  profile:
+    displayName: Lisa Garcia
+    email: lgarcia@lexus.com
+  memberOf:
+    - data-science-team
